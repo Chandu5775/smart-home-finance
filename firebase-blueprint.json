@@ -1,0 +1,460 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and personal financial preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "preferredCurrency": { "type": "string", "description": "ISO 4217 currency code" },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "activeFamilyId": { "type": "string" },
+        "notificationsEnabled": { "type": "boolean" },
+        "billRemindersEnabled": { "type": "boolean" },
+        "budgetAlertsEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "preferredCurrency", "themeMode", "notificationsEnabled", "billRemindersEnabled", "budgetAlertsEnabled", "createdAt", "updatedAt"]
+    },
+    "Family": {
+      "title": "Family",
+      "description": "Household family workspace.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "baseCurrency": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "monthlyBudgetLimitMinor": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "ownerId", "baseCurrency", "memberUids", "monthlyBudgetLimitMinor", "createdAt", "updatedAt"]
+    },
+    "FamilyMembership": {
+      "title": "FamilyMembership",
+      "description": "Role-based membership record for a family member.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "familyId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["OWNER", "ADMIN", "MEMBER", "READ_ONLY"] },
+        "inviteCode": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "familyId", "displayName", "email", "role", "memberUids", "createdAt", "updatedAt"]
+    },
+    "FamilyInvitation": {
+      "title": "FamilyInvitation",
+      "description": "Secure invitation code for joining a family with a pre-assigned role.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "familyName": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "assignedRole": { "type": "string", "enum": ["ADMIN", "MEMBER", "READ_ONLY"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "familyName", "createdByUid", "assignedRole", "active", "createdAt", "updatedAt"]
+    },
+    "IncomeRecord": {
+      "title": "IncomeRecord",
+      "description": "Household income or salary entry in minor currency units.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "title": { "type": "string" },
+        "amountMinor": { "type": "integer" },
+        "currency": { "type": "string" },
+        "category": { "type": "string" },
+        "dateMillis": { "type": "integer" },
+        "recurring": { "type": "boolean" },
+        "frequency": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberName", "memberUids", "title", "amountMinor", "currency", "category", "dateMillis", "recurring", "frequency", "createdAt", "updatedAt"]
+    },
+    "ExpenseRecord": {
+      "title": "ExpenseRecord",
+      "description": "Household expense entry in minor currency units.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "title": { "type": "string" },
+        "amountMinor": { "type": "integer" },
+        "currency": { "type": "string" },
+        "category": { "type": "string" },
+        "dateMillis": { "type": "integer" },
+        "recurring": { "type": "boolean" },
+        "frequency": { "type": "string" },
+        "creditCardId": { "type": "string" },
+        "receiptUri": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberName", "memberUids", "title", "amountMinor", "currency", "category", "dateMillis", "recurring", "frequency", "createdAt", "updatedAt"]
+    },
+    "BudgetRecord": {
+      "title": "BudgetRecord",
+      "description": "Monthly or category-specific spending budget.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "category": { "type": "string" },
+        "limitMinor": { "type": "integer" },
+        "currency": { "type": "string" },
+        "assignedMemberName": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberUids", "category", "limitMinor", "currency", "monthKey", "createdAt", "updatedAt"]
+    },
+    "LoanRecord": {
+      "title": "LoanRecord",
+      "description": "Amortized loan and EMI configuration.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "lender": { "type": "string" },
+        "loanType": { "type": "string" },
+        "principalMinor": { "type": "integer" },
+        "outstandingMinor": { "type": "integer" },
+        "annualRateBps": { "type": "integer" },
+        "tenureMonths": { "type": "integer" },
+        "paidEmis": { "type": "integer" },
+        "emiAmountMinor": { "type": "integer" },
+        "dueDayOfMonth": { "type": "integer" },
+        "interestType": { "type": "string" },
+        "currency": { "type": "string" },
+        "startDateMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberUids", "name", "lender", "loanType", "principalMinor", "outstandingMinor", "annualRateBps", "tenureMonths", "paidEmis", "emiAmountMinor", "dueDayOfMonth", "interestType", "currency", "startDateMillis", "createdAt", "updatedAt"]
+    },
+    "EmiPaymentRecord": {
+      "title": "EmiPaymentRecord",
+      "description": "Recorded loan EMI payment splitting principal and interest.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "loanId": { "type": "string" },
+        "loanName": { "type": "string" },
+        "amountMinor": { "type": "integer" },
+        "principalComponentMinor": { "type": "integer" },
+        "interestComponentMinor": { "type": "integer" },
+        "currency": { "type": "string" },
+        "paidDateMillis": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberUids", "loanId", "loanName", "amountMinor", "principalComponentMinor", "interestComponentMinor", "currency", "paidDateMillis", "createdAt", "updatedAt"]
+    },
+    "CreditCardRecord": {
+      "title": "CreditCardRecord",
+      "description": "Credit card metadata storing only last four digits.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "cardName": { "type": "string" },
+        "bankName": { "type": "string" },
+        "lastFourDigits": { "type": "string" },
+        "creditLimitMinor": { "type": "integer" },
+        "outstandingMinor": { "type": "integer" },
+        "billingCycleDay": { "type": "integer" },
+        "dueDay": { "type": "integer" },
+        "minimumDueMinor": { "type": "integer" },
+        "currency": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberUids", "cardName", "bankName", "lastFourDigits", "creditLimitMinor", "outstandingMinor", "billingCycleDay", "dueDay", "minimumDueMinor", "currency", "createdAt", "updatedAt"]
+    },
+    "CreditCardPaymentRecord": {
+      "title": "CreditCardPaymentRecord",
+      "description": "Settlement payment against a credit card liability.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "cardId": { "type": "string" },
+        "cardName": { "type": "string" },
+        "amountMinor": { "type": "integer" },
+        "currency": { "type": "string" },
+        "paidDateMillis": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberUids", "cardId", "cardName", "amountMinor", "currency", "paidDateMillis", "createdAt", "updatedAt"]
+    },
+    "SavingsGoalRecord": {
+      "title": "SavingsGoalRecord",
+      "description": "Family or individual savings goal.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "targetAmountMinor": { "type": "integer" },
+        "currentAmountMinor": { "type": "integer" },
+        "monthlyContributionMinor": { "type": "integer" },
+        "currency": { "type": "string" },
+        "targetDateMillis": { "type": "integer" },
+        "ownerName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberUids", "name", "category", "targetAmountMinor", "currentAmountMinor", "monthlyContributionMinor", "currency", "targetDateMillis", "ownerName", "createdAt", "updatedAt"]
+    },
+    "BillRecord": {
+      "title": "BillRecord",
+      "description": "Recurring or one-time household bill with reminder settings.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "amountMinor": { "type": "integer" },
+        "currency": { "type": "string" },
+        "dueDateMillis": { "type": "integer" },
+        "frequency": { "type": "string" },
+        "status": { "type": "string", "enum": ["UPCOMING", "DUE_TODAY", "PAID", "OVERDUE"] },
+        "reminderDaysBefore": { "type": "integer" },
+        "lastPaidMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberUids", "name", "category", "amountMinor", "currency", "dueDateMillis", "frequency", "status", "reminderDaysBefore", "createdAt", "updatedAt"]
+    },
+    "InvestmentHoldingRecord": {
+      "title": "InvestmentHoldingRecord",
+      "description": "Stock portfolio holding for NSE or BSE.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "symbol": { "type": "string" },
+        "companyName": { "type": "string" },
+        "exchange": { "type": "string", "enum": ["NSE", "BSE"] },
+        "quantity": { "type": "integer" },
+        "avgBuyPriceMinor": { "type": "integer" },
+        "latestPriceMinor": { "type": "integer" },
+        "currency": { "type": "string" },
+        "priceTimestampMillis": { "type": "integer" },
+        "demoData": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberUids", "symbol", "companyName", "exchange", "quantity", "avgBuyPriceMinor", "latestPriceMinor", "currency", "priceTimestampMillis", "demoData", "createdAt", "updatedAt"]
+    },
+    "StockTransactionRecord": {
+      "title": "StockTransactionRecord",
+      "description": "Buy or sell stock transaction record.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "symbol": { "type": "string" },
+        "exchange": { "type": "string", "enum": ["NSE", "BSE"] },
+        "side": { "type": "string", "enum": ["BUY", "SELL"] },
+        "quantity": { "type": "integer" },
+        "priceMinor": { "type": "integer" },
+        "currency": { "type": "string" },
+        "realizedPnlMinor": { "type": "integer" },
+        "txDateMillis": { "type": "integer" },
+        "demoData": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberUids", "symbol", "exchange", "side", "quantity", "priceMinor", "currency", "realizedPnlMinor", "txDateMillis", "demoData", "createdAt", "updatedAt"]
+    },
+    "WatchlistRecord": {
+      "title": "WatchlistRecord",
+      "description": "Tracked NSE or BSE stock symbol on the watchlist.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "symbol": { "type": "string" },
+        "companyName": { "type": "string" },
+        "exchange": { "type": "string", "enum": ["NSE", "BSE"] },
+        "latestPriceMinor": { "type": "integer" },
+        "changeBps": { "type": "integer" },
+        "priceTimestampMillis": { "type": "integer" },
+        "demoData": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberUids", "symbol", "companyName", "exchange", "latestPriceMinor", "changeBps", "priceTimestampMillis", "demoData", "createdAt", "updatedAt"]
+    },
+    "ExchangeRateRecord": {
+      "title": "ExchangeRateRecord",
+      "description": "Saved currency conversion rate snapshot with timestamp.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "baseCurrency": { "type": "string" },
+        "targetCurrency": { "type": "string" },
+        "rateScaled": { "type": "integer", "description": "Exchange rate multiplied by 1,000,000 for decimal-safe math" },
+        "provider": { "type": "string" },
+        "rateTimestampMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberUids", "baseCurrency", "targetCurrency", "rateScaled", "provider", "rateTimestampMillis", "createdAt", "updatedAt"]
+    },
+    "NotificationRecord": {
+      "title": "NotificationRecord",
+      "description": "In-app notification alert.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string" },
+        "readFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberUids", "title", "message", "type", "readFlag", "createdAt", "updatedAt"]
+    },
+    "AuditLogRecord": {
+      "title": "AuditLogRecord",
+      "description": "Immutable financial audit trail entry.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "actorName": { "type": "string" },
+        "action": { "type": "string" },
+        "entityType": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "userId", "memberUids", "actorName", "action", "entityType", "summary", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile and personal preferences"
+    },
+    "/families/{familyId}": {
+      "schema": { "$ref": "#/entities/Family" },
+      "description": "Family workspace document"
+    },
+    "/families/{familyId}/memberships/{memberUid}": {
+      "schema": { "$ref": "#/entities/FamilyMembership" },
+      "description": "Family member role and identity"
+    },
+    "/familyInvitations/{inviteCode}": {
+      "schema": { "$ref": "#/entities/FamilyInvitation" },
+      "description": "Family invitation codes"
+    },
+    "/families/{familyId}/incomes/{incomeId}": {
+      "schema": { "$ref": "#/entities/IncomeRecord" },
+      "description": "Family income records"
+    },
+    "/families/{familyId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "Family expense records"
+    },
+    "/families/{familyId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/BudgetRecord" },
+      "description": "Family monthly and category budgets"
+    },
+    "/families/{familyId}/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/LoanRecord" },
+      "description": "Family loans"
+    },
+    "/families/{familyId}/emiPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/EmiPaymentRecord" },
+      "description": "Loan EMI payment history"
+    },
+    "/families/{familyId}/creditCards/{cardId}": {
+      "schema": { "$ref": "#/entities/CreditCardRecord" },
+      "description": "Family credit cards"
+    },
+    "/families/{familyId}/creditCardPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/CreditCardPaymentRecord" },
+      "description": "Credit card bill settlements"
+    },
+    "/families/{familyId}/savingsGoals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoalRecord" },
+      "description": "Family savings goals"
+    },
+    "/families/{familyId}/bills/{billId}": {
+      "schema": { "$ref": "#/entities/BillRecord" },
+      "description": "Family bills and reminders"
+    },
+    "/families/{familyId}/investments/{holdingId}": {
+      "schema": { "$ref": "#/entities/InvestmentHoldingRecord" },
+      "description": "Family stock holdings"
+    },
+    "/families/{familyId}/stockTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/StockTransactionRecord" },
+      "description": "Stock buy and sell records"
+    },
+    "/families/{familyId}/watchlists/{itemId}": {
+      "schema": { "$ref": "#/entities/WatchlistRecord" },
+      "description": "Tracked NSE/BSE stocks"
+    },
+    "/families/{familyId}/exchangeRates/{rateId}": {
+      "schema": { "$ref": "#/entities/ExchangeRateRecord" },
+      "description": "Historical and latest currency exchange rates"
+    },
+    "/families/{familyId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationRecord" },
+      "description": "Family notifications"
+    },
+    "/families/{familyId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogRecord" },
+      "description": "Immutable financial audit log"
+    }
+  }
+}

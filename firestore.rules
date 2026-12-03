@@ -1,0 +1,704 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Default-Deny Global Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Security & Validation Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidCurrency(code) {
+      return code is string && code.size() == 3 && code.matches('^[A-Z]{3}$');
+    }
+
+    function isValidMemberUids(listVal) {
+      return listVal is list && listVal.size() >= 1 && listVal.size() <= 20 && listVal[0] is string;
+    }
+
+    function isValidTimestamps(data) {
+      return data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isFamilyMemberDoc(familyId) {
+      return exists(/databases/$(database)/documents/families/$(familyId)/memberships/$(request.auth.uid));
+    }
+
+    function memberRole(familyId) {
+      return get(/databases/$(database)/documents/families/$(familyId)/memberships/$(request.auth.uid)).data.role;
+    }
+
+    function canWriteFamilyFinance(familyId) {
+      return isFamilyMemberDoc(familyId) && memberRole(familyId) in ['OWNER', 'ADMIN', 'MEMBER'];
+    }
+
+    function isFamilyAdmin(familyId) {
+      return isFamilyMemberDoc(familyId) && memberRole(familyId) in ['OWNER', 'ADMIN'];
+    }
+
+    function hasValidBaseFamilyFields(data, familyId) {
+      return data.familyId == familyId &&
+             isValidString(data.userId, 1, 128) &&
+             isValidMemberUids(data.memberUids) &&
+             isValidTimestamps(data);
+    }
+
+    // 3. Entity Validation Helpers
+    function isValidUserProfile(data) {
+      return isValidString(data.userId, 1, 128) &&
+             isValidString(data.displayName, 1, 80) &&
+             isValidString(data.email, 3, 150) &&
+             isValidCurrency(data.preferredCurrency) &&
+             data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+             data.notificationsEnabled is bool &&
+             data.billRemindersEnabled is bool &&
+             data.budgetAlertsEnabled is bool &&
+             (!('photoUrl' in data) || data.photoUrl == null || isValidString(data.photoUrl, 0, 500)) &&
+             (!('activeFamilyId' in data) || data.activeFamilyId == null || isValidString(data.activeFamilyId, 0, 128)) &&
+             isValidTimestamps(data);
+    }
+
+    function isValidFamily(data) {
+      return isValidString(data.name, 1, 80) &&
+             isValidString(data.ownerId, 1, 128) &&
+             isValidCurrency(data.baseCurrency) &&
+             isValidMemberUids(data.memberUids) &&
+             data.monthlyBudgetLimitMinor is int && data.monthlyBudgetLimitMinor >= 0 &&
+             isValidTimestamps(data);
+    }
+
+    function isValidMembership(data, familyId) {
+      return data.familyId == familyId &&
+             isValidString(data.userId, 1, 128) &&
+             isValidString(data.displayName, 1, 80) &&
+             isValidString(data.email, 3, 150) &&
+             data.role in ['OWNER', 'ADMIN', 'MEMBER', 'READ_ONLY'] &&
+             isValidMemberUids(data.memberUids) &&
+             (!('inviteCode' in data) || data.inviteCode == null || isValidString(data.inviteCode, 1, 64)) &&
+             isValidTimestamps(data);
+    }
+
+    function isValidInvitation(data) {
+      return isValidString(data.familyId, 1, 128) &&
+             isValidString(data.familyName, 1, 80) &&
+             isValidString(data.createdByUid, 1, 128) &&
+             data.assignedRole in ['ADMIN', 'MEMBER', 'READ_ONLY'] &&
+             data.active is bool &&
+             isValidTimestamps(data);
+    }
+
+    function isValidIncome(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.memberName, 1, 80) &&
+             isValidString(data.title, 1, 120) &&
+             data.amountMinor is int && data.amountMinor > 0 &&
+             isValidCurrency(data.currency) &&
+             isValidString(data.category, 1, 50) &&
+             data.dateMillis is int && data.dateMillis > 0 &&
+             data.recurring is bool &&
+             isValidString(data.frequency, 1, 30) &&
+             (!('notes' in data) || data.notes == null || isValidString(data.notes, 0, 500));
+    }
+
+    function isValidExpense(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.memberName, 1, 80) &&
+             isValidString(data.title, 1, 120) &&
+             data.amountMinor is int && data.amountMinor > 0 &&
+             isValidCurrency(data.currency) &&
+             isValidString(data.category, 1, 50) &&
+             data.dateMillis is int && data.dateMillis > 0 &&
+             data.recurring is bool &&
+             isValidString(data.frequency, 1, 30) &&
+             (!('creditCardId' in data) || data.creditCardId == null || isValidString(data.creditCardId, 0, 128)) &&
+             (!('receiptUri' in data) || data.receiptUri == null || isValidString(data.receiptUri, 0, 500)) &&
+             (!('notes' in data) || data.notes == null || isValidString(data.notes, 0, 500));
+    }
+
+    function isValidBudget(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.category, 1, 50) &&
+             data.limitMinor is int && data.limitMinor > 0 &&
+             isValidCurrency(data.currency) &&
+             isValidString(data.monthKey, 6, 10) &&
+             (!('assignedMemberName' in data) || data.assignedMemberName == null || isValidString(data.assignedMemberName, 0, 80));
+    }
+
+    function isValidLoan(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.name, 1, 100) &&
+             isValidString(data.lender, 1, 100) &&
+             isValidString(data.loanType, 1, 40) &&
+             data.principalMinor is int && data.principalMinor > 0 &&
+             data.outstandingMinor is int && data.outstandingMinor >= 0 &&
+             data.annualRateBps is int && data.annualRateBps >= 0 && data.annualRateBps <= 10000 &&
+             data.tenureMonths is int && data.tenureMonths >= 1 && data.tenureMonths <= 600 &&
+             data.paidEmis is int && data.paidEmis >= 0 && data.paidEmis <= data.tenureMonths &&
+             data.emiAmountMinor is int && data.emiAmountMinor > 0 &&
+             data.dueDayOfMonth is int && data.dueDayOfMonth >= 1 && data.dueDayOfMonth <= 31 &&
+             isValidString(data.interestType, 1, 30) &&
+             isValidCurrency(data.currency) &&
+             data.startDateMillis is int && data.startDateMillis > 0;
+    }
+
+    function isValidEmiPayment(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.loanId, 1, 128) &&
+             isValidString(data.loanName, 1, 100) &&
+             data.amountMinor is int && data.amountMinor > 0 &&
+             data.principalComponentMinor is int && data.principalComponentMinor >= 0 &&
+             data.interestComponentMinor is int && data.interestComponentMinor >= 0 &&
+             isValidCurrency(data.currency) &&
+             data.paidDateMillis is int && data.paidDateMillis > 0 &&
+             (!('notes' in data) || data.notes == null || isValidString(data.notes, 0, 300));
+    }
+
+    function isValidCreditCard(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.cardName, 1, 80) &&
+             isValidString(data.bankName, 1, 80) &&
+             data.lastFourDigits is string && data.lastFourDigits.matches('^[0-9]{4}$') &&
+             data.creditLimitMinor is int && data.creditLimitMinor > 0 &&
+             data.outstandingMinor is int && data.outstandingMinor >= 0 &&
+             data.billingCycleDay is int && data.billingCycleDay >= 1 && data.billingCycleDay <= 31 &&
+             data.dueDay is int && data.dueDay >= 1 && data.dueDay <= 31 &&
+             data.minimumDueMinor is int && data.minimumDueMinor >= 0 &&
+             isValidCurrency(data.currency);
+    }
+
+    function isValidCreditCardPayment(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.cardId, 1, 128) &&
+             isValidString(data.cardName, 1, 80) &&
+             data.amountMinor is int && data.amountMinor > 0 &&
+             isValidCurrency(data.currency) &&
+             data.paidDateMillis is int && data.paidDateMillis > 0 &&
+             (!('notes' in data) || data.notes == null || isValidString(data.notes, 0, 300));
+    }
+
+    function isValidSavingsGoal(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.name, 1, 100) &&
+             isValidString(data.category, 1, 50) &&
+             data.targetAmountMinor is int && data.targetAmountMinor > 0 &&
+             data.currentAmountMinor is int && data.currentAmountMinor >= 0 &&
+             data.monthlyContributionMinor is int && data.monthlyContributionMinor >= 0 &&
+             isValidCurrency(data.currency) &&
+             data.targetDateMillis is int && data.targetDateMillis > 0 &&
+             isValidString(data.ownerName, 1, 80);
+    }
+
+    function isValidBill(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.name, 1, 100) &&
+             isValidString(data.category, 1, 50) &&
+             data.amountMinor is int && data.amountMinor > 0 &&
+             isValidCurrency(data.currency) &&
+             data.dueDateMillis is int && data.dueDateMillis > 0 &&
+             isValidString(data.frequency, 1, 30) &&
+             data.status in ['UPCOMING', 'DUE_TODAY', 'PAID', 'OVERDUE'] &&
+             data.reminderDaysBefore is int && data.reminderDaysBefore >= 0 && data.reminderDaysBefore <= 30 &&
+             (!('lastPaidMillis' in data) || data.lastPaidMillis == null || data.lastPaidMillis is int);
+    }
+
+    function isValidInvestment(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.symbol, 1, 24) &&
+             isValidString(data.companyName, 1, 120) &&
+             data.exchange in ['NSE', 'BSE'] &&
+             data.quantity is int && data.quantity >= 0 &&
+             data.avgBuyPriceMinor is int && data.avgBuyPriceMinor >= 0 &&
+             data.latestPriceMinor is int && data.latestPriceMinor >= 0 &&
+             isValidCurrency(data.currency) &&
+             data.priceTimestampMillis is int && data.priceTimestampMillis >= 0 &&
+             data.demoData is bool;
+    }
+
+    function isValidStockTransaction(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.symbol, 1, 24) &&
+             data.exchange in ['NSE', 'BSE'] &&
+             data.side in ['BUY', 'SELL'] &&
+             data.quantity is int && data.quantity > 0 &&
+             data.priceMinor is int && data.priceMinor > 0 &&
+             isValidCurrency(data.currency) &&
+             data.realizedPnlMinor is int &&
+             data.txDateMillis is int && data.txDateMillis > 0 &&
+             data.demoData is bool;
+    }
+
+    function isValidWatchlist(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.symbol, 1, 24) &&
+             isValidString(data.companyName, 1, 120) &&
+             data.exchange in ['NSE', 'BSE'] &&
+             data.latestPriceMinor is int && data.latestPriceMinor >= 0 &&
+             data.changeBps is int &&
+             data.priceTimestampMillis is int && data.priceTimestampMillis >= 0 &&
+             data.demoData is bool;
+    }
+
+    function isValidExchangeRate(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidCurrency(data.baseCurrency) &&
+             isValidCurrency(data.targetCurrency) &&
+             data.rateScaled is int && data.rateScaled > 0 &&
+             isValidString(data.provider, 1, 80) &&
+             data.rateTimestampMillis is int && data.rateTimestampMillis > 0;
+    }
+
+    function isValidNotification(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.title, 1, 120) &&
+             isValidString(data.message, 1, 400) &&
+             isValidString(data.type, 1, 40) &&
+             data.readFlag is bool;
+    }
+
+    function isValidAuditLog(data, familyId) {
+      return hasValidBaseFamilyFields(data, familyId) &&
+             isValidString(data.actorName, 1, 80) &&
+             isValidString(data.action, 1, 40) &&
+             isValidString(data.entityType, 1, 50) &&
+             isValidString(data.summary, 1, 300);
+    }
+
+    // 4. User Profile Rules (Strict PII Isolation)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'preferredCurrency', 'themeMode', 'notificationsEnabled', 'billRemindersEnabled', 'budgetAlertsEnabled', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'preferredCurrency', 'themeMode', 'activeFamilyId', 'notificationsEnabled', 'billRemindersEnabled', 'budgetAlertsEnabled', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'preferredCurrency', 'themeMode', 'activeFamilyId', 'notificationsEnabled', 'billRemindersEnabled', 'budgetAlertsEnabled', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // 5. Family Invitation Rules
+    match /familyInvitations/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode);
+      allow list: if isSignedIn() && resource.data.createdByUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(inviteCode) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['familyId', 'familyName', 'createdByUid', 'assignedRole', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['familyId', 'familyName', 'createdByUid', 'assignedRole', 'active', 'createdAt', 'updatedAt']) &&
+                       isValidInvitation(incoming()) &&
+                       isFamilyAdmin(incoming().familyId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(inviteCode) &&
+                       isValidInvitation(incoming()) &&
+                       incoming().familyId == existing().familyId &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isFamilyAdmin(existing().familyId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(inviteCode) && isFamilyAdmin(existing().familyId);
+    }
+
+    // 6. Family Workspace & Subcollections
+    match /families/{familyId} {
+      allow get: if isSignedIn() && isValidId(familyId) && (request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+      allow create: if isSignedIn() &&
+                       isValidId(familyId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().keys().hasAll(['name', 'ownerId', 'baseCurrency', 'memberUids', 'monthlyBudgetLimitMinor', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'ownerId', 'baseCurrency', 'memberUids', 'monthlyBudgetLimitMinor', 'createdAt', 'updatedAt']) &&
+                       isValidFamily(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(familyId) &&
+                       isValidFamily(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isFamilyAdmin(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'baseCurrency', 'memberUids', 'monthlyBudgetLimitMinor', 'updatedAt'])) ||
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                           incoming().memberUids.hasAll(existing().memberUids) &&
+                           incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                           request.auth.uid in incoming().memberUids &&
+                           existsAfter(/databases/$(database)/documents/families/$(familyId)/memberships/$(request.auth.uid))
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(familyId) && existing().ownerId == request.auth.uid;
+
+      // 6a. Family Memberships (RBAC Source of Truth)
+      match /memberships/{memberUid} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(memberUid) &&
+                      (request.auth.uid in existing().memberUids || request.auth.uid == memberUid || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() &&
+                         isValidId(familyId) &&
+                         isValidId(memberUid) &&
+                         incoming().keys().hasAll(['userId', 'familyId', 'displayName', 'email', 'role', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'familyId', 'displayName', 'email', 'role', 'inviteCode', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidMembership(incoming(), familyId) && (
+                           (request.auth.uid == memberUid && incoming().userId == request.auth.uid && incoming().role == 'OWNER' &&
+                            getAfter(/databases/$(database)/documents/families/$(familyId)).data.ownerId == request.auth.uid) ||
+                           (isFamilyAdmin(familyId) && incoming().role != 'OWNER') ||
+                           (
+                             request.auth.uid == memberUid &&
+                             incoming().userId == request.auth.uid &&
+                             incoming().role in ['ADMIN', 'MEMBER', 'READ_ONLY'] &&
+                             ('inviteCode' in incoming()) &&
+                             isValidId(incoming().inviteCode) &&
+                             get(/databases/$(database)/documents/familyInvitations/$(incoming().inviteCode)).data.familyId == familyId &&
+                             get(/databases/$(database)/documents/familyInvitations/$(incoming().inviteCode)).data.active == true &&
+                             incoming().role == get(/databases/$(database)/documents/familyInvitations/$(incoming().inviteCode)).data.assignedRole
+                           )
+                         );
+
+        allow update: if isSignedIn() &&
+                         isValidId(familyId) &&
+                         isValidId(memberUid) &&
+                         isValidMembership(incoming(), familyId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (isFamilyAdmin(familyId) && existing().role != 'OWNER' && incoming().role != 'OWNER' &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'memberUids', 'updatedAt'])) ||
+                           (isFamilyMemberDoc(familyId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                            incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids)
+                         );
+
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(memberUid) &&
+                         existing().role != 'OWNER' &&
+                         (isFamilyAdmin(familyId) || request.auth.uid == memberUid);
+      }
+
+      // 6b. Incomes
+      match /incomes/{incomeId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(incomeId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(incomeId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberName', 'memberUids', 'title', 'amountMinor', 'currency', 'category', 'dateMillis', 'recurring', 'frequency', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberName', 'memberUids', 'title', 'amountMinor', 'currency', 'category', 'dateMillis', 'recurring', 'frequency', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidIncome(incoming(), familyId) && canWriteFamilyFinance(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(incomeId) &&
+                         isValidIncome(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (canWriteFamilyFinance(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amountMinor', 'currency', 'category', 'dateMillis', 'recurring', 'frequency', 'notes', 'memberName', 'updatedAt'])) ||
+                           (isFamilyMemberDoc(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) && incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids)
+                         );
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(incomeId) && canWriteFamilyFinance(familyId) && (existing().userId == request.auth.uid || isFamilyAdmin(familyId));
+      }
+
+      // 6c. Expenses
+      match /expenses/{expenseId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(expenseId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(expenseId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberName', 'memberUids', 'title', 'amountMinor', 'currency', 'category', 'dateMillis', 'recurring', 'frequency', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberName', 'memberUids', 'title', 'amountMinor', 'currency', 'category', 'dateMillis', 'recurring', 'frequency', 'creditCardId', 'receiptUri', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidExpense(incoming(), familyId) && canWriteFamilyFinance(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(expenseId) &&
+                         isValidExpense(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (canWriteFamilyFinance(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amountMinor', 'currency', 'category', 'dateMillis', 'recurring', 'frequency', 'creditCardId', 'receiptUri', 'notes', 'memberName', 'updatedAt'])) ||
+                           (isFamilyMemberDoc(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) && incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids)
+                         );
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(expenseId) && canWriteFamilyFinance(familyId) && (existing().userId == request.auth.uid || isFamilyAdmin(familyId));
+      }
+
+      // 6d. Budgets
+      match /budgets/{budgetId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(budgetId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(budgetId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberUids', 'category', 'limitMinor', 'currency', 'monthKey', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberUids', 'category', 'limitMinor', 'currency', 'assignedMemberName', 'monthKey', 'createdAt', 'updatedAt']) &&
+                         isValidBudget(incoming(), familyId) && canWriteFamilyFinance(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(budgetId) &&
+                         isValidBudget(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (canWriteFamilyFinance(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'limitMinor', 'currency', 'assignedMemberName', 'monthKey', 'updatedAt'])) ||
+                           (isFamilyMemberDoc(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) && incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids)
+                         );
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(budgetId) && canWriteFamilyFinance(familyId) && (existing().userId == request.auth.uid || isFamilyAdmin(familyId));
+      }
+
+      // 6e. Loans
+      match /loans/{loanId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(loanId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(loanId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberUids', 'name', 'lender', 'loanType', 'principalMinor', 'outstandingMinor', 'annualRateBps', 'tenureMonths', 'paidEmis', 'emiAmountMinor', 'dueDayOfMonth', 'interestType', 'currency', 'startDateMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberUids', 'name', 'lender', 'loanType', 'principalMinor', 'outstandingMinor', 'annualRateBps', 'tenureMonths', 'paidEmis', 'emiAmountMinor', 'dueDayOfMonth', 'interestType', 'currency', 'startDateMillis', 'createdAt', 'updatedAt']) &&
+                         isValidLoan(incoming(), familyId) && canWriteFamilyFinance(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(loanId) &&
+                         isValidLoan(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (canWriteFamilyFinance(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'lender', 'loanType', 'outstandingMinor', 'annualRateBps', 'tenureMonths', 'paidEmis', 'emiAmountMinor', 'dueDayOfMonth', 'interestType', 'currency', 'updatedAt'])) ||
+                           (isFamilyMemberDoc(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) && incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids)
+                         );
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(loanId) && canWriteFamilyFinance(familyId) && (existing().userId == request.auth.uid || isFamilyAdmin(familyId));
+      }
+
+      // 6f. EMI Payments
+      match /emiPayments/{paymentId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(paymentId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(paymentId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberUids', 'loanId', 'loanName', 'amountMinor', 'principalComponentMinor', 'interestComponentMinor', 'currency', 'paidDateMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberUids', 'loanId', 'loanName', 'amountMinor', 'principalComponentMinor', 'interestComponentMinor', 'currency', 'paidDateMillis', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidEmiPayment(incoming(), familyId) && canWriteFamilyFinance(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(paymentId) &&
+                         isValidEmiPayment(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isFamilyMemberDoc(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                         incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids;
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(paymentId) && isFamilyAdmin(familyId);
+      }
+
+      // 6g. Credit Cards (Strictly last 4 digits only)
+      match /creditCards/{cardId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(cardId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(cardId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberUids', 'cardName', 'bankName', 'lastFourDigits', 'creditLimitMinor', 'outstandingMinor', 'billingCycleDay', 'dueDay', 'minimumDueMinor', 'currency', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberUids', 'cardName', 'bankName', 'lastFourDigits', 'creditLimitMinor', 'outstandingMinor', 'billingCycleDay', 'dueDay', 'minimumDueMinor', 'currency', 'createdAt', 'updatedAt']) &&
+                         isValidCreditCard(incoming(), familyId) && canWriteFamilyFinance(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(cardId) &&
+                         isValidCreditCard(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (canWriteFamilyFinance(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['cardName', 'bankName', 'lastFourDigits', 'creditLimitMinor', 'outstandingMinor', 'billingCycleDay', 'dueDay', 'minimumDueMinor', 'currency', 'updatedAt'])) ||
+                           (isFamilyMemberDoc(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) && incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids)
+                         );
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(cardId) && canWriteFamilyFinance(familyId) && (existing().userId == request.auth.uid || isFamilyAdmin(familyId));
+      }
+
+      // 6h. Credit Card Settlements
+      match /creditCardPayments/{paymentId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(paymentId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(paymentId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberUids', 'cardId', 'cardName', 'amountMinor', 'currency', 'paidDateMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberUids', 'cardId', 'cardName', 'amountMinor', 'currency', 'paidDateMillis', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidCreditCardPayment(incoming(), familyId) && canWriteFamilyFinance(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(paymentId) &&
+                         isValidCreditCardPayment(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isFamilyMemberDoc(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                         incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids;
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(paymentId) && isFamilyAdmin(familyId);
+      }
+
+      // 6i. Savings Goals
+      match /savingsGoals/{goalId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(goalId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(goalId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberUids', 'name', 'category', 'targetAmountMinor', 'currentAmountMinor', 'monthlyContributionMinor', 'currency', 'targetDateMillis', 'ownerName', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberUids', 'name', 'category', 'targetAmountMinor', 'currentAmountMinor', 'monthlyContributionMinor', 'currency', 'targetDateMillis', 'ownerName', 'createdAt', 'updatedAt']) &&
+                         isValidSavingsGoal(incoming(), familyId) && canWriteFamilyFinance(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(goalId) &&
+                         isValidSavingsGoal(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (canWriteFamilyFinance(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'targetAmountMinor', 'currentAmountMinor', 'monthlyContributionMinor', 'currency', 'targetDateMillis', 'ownerName', 'updatedAt'])) ||
+                           (isFamilyMemberDoc(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) && incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids)
+                         );
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(goalId) && canWriteFamilyFinance(familyId) && (existing().userId == request.auth.uid || isFamilyAdmin(familyId));
+      }
+
+      // 6j. Bills
+      match /bills/{billId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(billId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(billId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberUids', 'name', 'category', 'amountMinor', 'currency', 'dueDateMillis', 'frequency', 'status', 'reminderDaysBefore', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberUids', 'name', 'category', 'amountMinor', 'currency', 'dueDateMillis', 'frequency', 'status', 'reminderDaysBefore', 'lastPaidMillis', 'createdAt', 'updatedAt']) &&
+                         isValidBill(incoming(), familyId) && canWriteFamilyFinance(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(billId) &&
+                         isValidBill(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (canWriteFamilyFinance(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'amountMinor', 'currency', 'dueDateMillis', 'frequency', 'status', 'reminderDaysBefore', 'lastPaidMillis', 'updatedAt'])) ||
+                           (isFamilyMemberDoc(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) && incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids)
+                         );
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(billId) && canWriteFamilyFinance(familyId) && (existing().userId == request.auth.uid || isFamilyAdmin(familyId));
+      }
+
+      // 6k. Investments
+      match /investments/{holdingId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(holdingId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(holdingId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberUids', 'symbol', 'companyName', 'exchange', 'quantity', 'avgBuyPriceMinor', 'latestPriceMinor', 'currency', 'priceTimestampMillis', 'demoData', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberUids', 'symbol', 'companyName', 'exchange', 'quantity', 'avgBuyPriceMinor', 'latestPriceMinor', 'currency', 'priceTimestampMillis', 'demoData', 'createdAt', 'updatedAt']) &&
+                         isValidInvestment(incoming(), familyId) && canWriteFamilyFinance(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(holdingId) &&
+                         isValidInvestment(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (canWriteFamilyFinance(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'avgBuyPriceMinor', 'latestPriceMinor', 'priceTimestampMillis', 'demoData', 'updatedAt'])) ||
+                           (isFamilyMemberDoc(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) && incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids)
+                         );
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(holdingId) && canWriteFamilyFinance(familyId) && (existing().userId == request.auth.uid || isFamilyAdmin(familyId));
+      }
+
+      // 6l. Stock Transactions
+      match /stockTransactions/{txId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(txId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(txId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberUids', 'symbol', 'exchange', 'side', 'quantity', 'priceMinor', 'currency', 'realizedPnlMinor', 'txDateMillis', 'demoData', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberUids', 'symbol', 'exchange', 'side', 'quantity', 'priceMinor', 'currency', 'realizedPnlMinor', 'txDateMillis', 'demoData', 'createdAt', 'updatedAt']) &&
+                         isValidStockTransaction(incoming(), familyId) && canWriteFamilyFinance(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(txId) &&
+                         isValidStockTransaction(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isFamilyMemberDoc(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                         incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids;
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(txId) && isFamilyAdmin(familyId);
+      }
+
+      // 6m. Watchlists
+      match /watchlists/{itemId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(itemId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(itemId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberUids', 'symbol', 'companyName', 'exchange', 'latestPriceMinor', 'changeBps', 'priceTimestampMillis', 'demoData', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberUids', 'symbol', 'companyName', 'exchange', 'latestPriceMinor', 'changeBps', 'priceTimestampMillis', 'demoData', 'createdAt', 'updatedAt']) &&
+                         isValidWatchlist(incoming(), familyId) && canWriteFamilyFinance(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(itemId) &&
+                         isValidWatchlist(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt && (
+                           (canWriteFamilyFinance(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['latestPriceMinor', 'changeBps', 'priceTimestampMillis', 'demoData', 'updatedAt'])) ||
+                           (isFamilyMemberDoc(familyId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) && incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids)
+                         );
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(itemId) && canWriteFamilyFinance(familyId) && (existing().userId == request.auth.uid || isFamilyAdmin(familyId));
+      }
+
+      // 6n. Exchange Rates
+      match /exchangeRates/{rateId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(rateId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(rateId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberUids', 'baseCurrency', 'targetCurrency', 'rateScaled', 'provider', 'rateTimestampMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberUids', 'baseCurrency', 'targetCurrency', 'rateScaled', 'provider', 'rateTimestampMillis', 'createdAt', 'updatedAt']) &&
+                         isValidExchangeRate(incoming(), familyId) && isFamilyMemberDoc(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(rateId) &&
+                         isValidExchangeRate(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isFamilyMemberDoc(familyId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['rateScaled', 'provider', 'rateTimestampMillis', 'memberUids', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(rateId) && isFamilyAdmin(familyId);
+      }
+
+      // 6o. Notifications
+      match /notifications/{notifId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(notifId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(notifId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberUids', 'title', 'message', 'type', 'readFlag', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberUids', 'title', 'message', 'type', 'readFlag', 'createdAt', 'updatedAt']) &&
+                         isValidNotification(incoming(), familyId) && isFamilyMemberDoc(familyId);
+        allow update: if isSignedIn() && isValidId(familyId) && isValidId(notifId) &&
+                         isValidNotification(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isFamilyMemberDoc(familyId) && (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['readFlag', 'updatedAt']) ||
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) && incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids)
+                         );
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(notifId) && isFamilyMemberDoc(familyId) && (existing().userId == request.auth.uid || isFamilyAdmin(familyId));
+      }
+
+      // 6p. Audit Logs (Immutable Append-Only)
+      match /auditLogs/{logId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(logId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+        allow list: if isSignedIn() && isValidId(familyId) && (request.auth.uid in resource.data.memberUids);
+        allow create: if isSignedIn() && isValidId(familyId) && isValidId(logId) &&
+                         incoming().userId == request.auth.uid && request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['familyId', 'userId', 'memberUids', 'actorName', 'action', 'entityType', 'summary', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'userId', 'memberUids', 'actorName', 'action', 'entityType', 'summary', 'createdAt', 'updatedAt']) &&
+                         isValidAuditLog(incoming(), familyId) && isFamilyMemberDoc(familyId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "SmartHome Finance",
+  "description": "Multi-member household finance management app with Cloud Firestore sync, Google Sign-In, budgets, loans, credit cards, savings goals, investments, multi-currency analytics, and Gemini AI financial assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
